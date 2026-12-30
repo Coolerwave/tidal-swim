@@ -10,10 +10,18 @@ button:hover,button[aria-pressed=true]{background:#fff;color:#261930}
 section{gap:14px;cursor:auto}section button{background:var(--c);width:24px;height:24px;padding:0}section button:hover,section button[aria-pressed=true]{background:var(--c);outline:2px solid white;outline-offset:3px}
 article{text-align:center}p{text-shadow:0 1px 6px black;margin:0 0 20px}strong{font:24px monospace}aside{display:grid;text-align:right;gap:3px}
 @media(max-width:700px){footer{justify-content:center;flex-wrap:wrap;gap:12px}footer div{order:3;width:100%;justify-content:center}button{padding:0 13px;height:43px}header small{font-size:9px}header div{display:grid;gap:2px}b{font-size:32px}}
+
+#challenge{height:40px;background:#ffe1bf;color:#311b20;border:none}
+#target{position:fixed;width:68px;height:68px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;box-shadow:0 0 0 6px #ffffff33,0 3px 16px #50132570;background:#fff2}
+#target:after{content:"";display:block;margin:24px;width:16px;height:16px;border-radius:50%;background:white}
+#target.hit{animation:pulse .22s ease-out}
+@keyframes pulse{from{opacity:.2;transform:translate(-50%,-50%) scale(.7)}}
+@media(max-width:700px){header{gap:4px}#challenge{font-size:12px;padding:0 11px}p{font-size:12px;margin:0 0 14px}#target{zoom:1}}
+@media(max-height:490px){main{padding:10px 3vw}p{margin:0 0 6px;font-size:12px}footer div{width:auto}footer{gap:6px}button,section{height:35px;font-size:11px;padding:0 9px}section{gap:9px}section button{width:18px;height:18px}b{font-size:24px}}
 </style>
 <canvas aria-label="Interactive swimwear model"></canvas>
-<main><header><div><b>Tidal.</b><small>Swim Studio</small></div><aside><strong id="score">000</strong><small>Ripples</small></aside></header>
-<article><p id="tip">Drag & release to bounce · Swipe above to rotate</p>
+<main><header><div><b>Tidal.</b><small>Swim Studio</small></div><button id="challenge">Play 20s</button><aside><strong id="score">000</strong><small id="metric">Ripples</small></aside></header><i hidden id="target"></i>
+<article><p id="tip">Drag to bounce · Swipe above to rotate</p>
 <footer><button id="shake">Enable shake</button>
 <section aria-label="Swimsuit color"></section>
 <div><button id="cut">Cut · Classic</button><button id="spring">Soft</button><button id="reset">Reset</button></div></footer></article></main>
@@ -29,44 +37,52 @@ uniform vec3 dye;
 `
 const vertex=common+`
 layout(location=0) in vec3 pos;
-out vec3 world;
+vec3 world;
 out vec3 uv;
 out float arm;
 out vec2 screen;
 float g(float x){return exp(-x*x);}
-void main(){
- if(pos.z< -1.5){screen=pos.xy;gl_Position=vec4(pos.xy,.99,1);return;}
- float t=pos.x, y=pos.y;
- arm=pos.z;
- float shoulder=smoothstep(1.01,1.32,y);
- float r=.69+.158*g((y-.28)/.83)+.26*g((y+1.66)/.53)+.20*g((y-.97)/.25);
+out vec3 normal;
+vec3 surface(float t,float y,float side){
+ float shoulder=smoothstep(1.0,1.34,y);
+ float r=.664+.162*g((y-.28)/.83)+.26*g((y+1.66)/.53)+.264*g((y-.91)/.245);
  r=mix(r,.288+.062*g((y-1.26)/.22),shoulder);
+ r+=.22*smoothstep(1.50,1.84,y);
  float x=r*sin(t),z=cos(t)*(.51*r+.135);
- if(arm!=0.){
+ if(side!=0.){
  float a=sqrt(max(0.,1.-pow(max(0.,(y-.73)/.36),2.)));
- x=arm*(1.01-.073*y+.04*g((y+.45)/.57)) + sin(t)*(.181+.081*g((y-.63)/.43))*a;
- z=-.085+cos(t)*.239*a;
+ x=side*(.985-.085*y+.04*g((y+.45)/.57)) + sin(t)*(.178+.095*g((y-.63)/.43))*a;
+ z=-.043+cos(t)*.284*a;
  }
  uv=vec3(x,y,cos(t));
- if(arm==0. && cos(t)>0.){
- float u=abs(x),f=smoothstep(0.,.5,cos(t));
+ if(side==0. && cos(t)>0.){
+ float u=sqrt(x*x+.0009),f=smoothstep(0.,.5,cos(t));
  vec2 d=x<0.?motion.xy:motion.zw;
  float w=g((u-.403)/.415)*g((y-.166)/.46)*f*smoothstep(0.,.18,u);
  float q=length(vec2((u-.405)/.445,(y-.152)/.47));
- float volume=pow(max(0.,1.-q*q*.77),1.45);
- z+=f*(.44*volume+.09*g((y-.47)/.48)*g((u-.38)/.39)
+ float volume=exp(-1.12*q*q-.15*q*q*q*q);
+ z+=f*(.515*volume+.09*g((y-.47)/.48)*g((u-.38)/.39)
  -.031*g((y+1.035)/.052)*g(u/.027)
- +.021*g((y-.84-.14*u)/.043)*g((u-.37)/.34)
- -.029*g(u/.067)*g((y-.82)/.082)
+ +.012*g((y-.84-.14*u)/.067)*g((u-.37)/.34)
+ -.012*g(u/.067)*g((y-.82)/.082)
  +.022*g((u-.18)/.142)*g((y+.82)/.45));
  x+=w*d.x;y+=w*d.y;z+=w*(.22*d.y-.4*dot(d,d));
  }
- world=vec3(cos(angle)*x+sin(angle)*z,y,cos(angle)*z-sin(angle)*x);
- screen=(world.xy+vec2(0.,.025))*scale/vec2(aspect,1.);
+ return vec3(cos(angle)*x+sin(angle)*z,y,cos(angle)*z-sin(angle)*x);
+}
+void main(){
+ if(pos.z< -1.5){screen=pos.xy;gl_Position=vec4(pos.xy,.99,1);return;}
+ float t=pos.x,y=pos.y;
+ arm=pos.z;
+ vec3 dx=surface(t+.003,y,pos.z)-surface(t-.003,y,pos.z);
+ vec3 dy=surface(t,y+.003,pos.z)-surface(t,y-.003,pos.z);
+ normal=normalize(cross(dx,dy));
+ world=surface(t,y,pos.z);
+ screen=(world.xy+vec2(-.62*sin(angle),mix(.39,.05,smoothstep(.65,.88,scale))))*scale/vec2(aspect,1.);
  gl_Position=vec4(screen,-world.z*.45,1.);
 }`
 const fragment=common+`
-in vec3 world,uv;
+in vec3 uv,normal;
 in vec2 screen;
 in float arm;
 out vec4 color;
@@ -78,45 +94,63 @@ void main(){
  vec2 p=screen*vec2(aspect,1.);
  float h=p.y+.17;
  vec3 sky=mix(vec3(1.,.51,.35),vec3(.125,.077,.245),smoothstep(0.,1.14,h));
- float s=length(p-vec2(-aspect*.71,.16));
+ float s=length(p-vec2(-aspect*.82,.16));
  sky+=vec3(1.,.63,.30)*(.75*exp(-s*4.)+.7*(1.-smoothstep(.125,.129,s)));
  if(h<0.){
  float k=1./(.04-h);
  float wave=sin(k*15.+sin(p.x*19.+time)*2.+time)+sin(k*54.+p.x*47.-time);
  sky=mix(vec3(.089,.06,.18),vec3(.68,.28,.34),exp(4.*h))+
- vec3(1.,.55,.25)*g((p.x+aspect*.71)/(.17-h*.32))*smoothstep(-.1,1.6,wave)+.038*wave;
+ vec3(1.,.55,.25)*g((p.x+aspect*.82)/(.17-h*.32))*smoothstep(-.1,1.6,wave)+.038*wave;
  }
  color=vec4(sky+.038*grain,1);return;
  }
- vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+ vec3 n=normalize(normal);
  vec3 l=normalize(vec3(-.48,.68,.61));
  float diffuse=dot(n,l),rim=pow(1.-abs(n.z),3.);
  float spec=pow(max(0.,dot(n,normalize(l+vec3(0,0,1)))),22.);
  float x=abs(uv.x),y=uv.y;
- float edge=mix(.018+.55*max(0.,y+.05),.03+.36*max(0.,y-.20),cut);
- float top=mix(.12+.69*x,.46+.15*x,cut);
- float strap=.53+.12*sin((y-.5)*3.);
+ float edge=mix(.022+.52*pow(max(0.,y+.16),1.28),.03+.36*max(0.,y-.20),cut);
+ float top=mix(.014+1.02*x-.18*x*x,.46+.15*x,cut);
+ float strap=.575+.074*sin((y-.5)*3.);
  float border=min(y+.309+.034*sin(7.*x),max(min(top-y,x-edge),.029-abs(x-strap)));
- border=max(border,min(.048-abs(y+.24),.22-x));
+ border=max(border,min(.032-abs(y+.224),.22-x));
+
+ border=max(border,min(.035-abs(y+.246),x-.07));
  border=max(border,-1.52-y+.27*x*x);
+ if(y>1.31)border=-1.;
  if(uv.z<0.)border=max(.06-abs(y+.235),-1.35-y);
  bool fabric=border>0. && arm==0.;
- vec3 base=vec3(.90,.532,.38);
+ vec3 base=vec3(.845,.504,.38);
  float ao=1.;
  if(arm==0.){
  ao-=.38*g((y+.30)/.072)*g((x-.4)/.53);
- ao-=.22*g(x/.077)*g((y-.21)/.28);
- ao-=.24*g(border/.016);
+ ao-=.24*g(x/.095)*g((y-.21)/.28);
+ ao-=.21*g(border/.016);
+ ao-=.28*g((y+.29)/.142)*g((x-.39)/.4);
+ ao-=.10*g((x-.68)/.13)*g((y+.67)/.39);
  }else ao-=.29*g((x-.78)/.18);
  if(fabric){
  float rib=sin(442.*x+15.*sin(4.*y));
  base=dye*(.976+.024*rib+.08*grain);
- if(border<.014)base=mix(base,vec3(1.,.86,.69),.82);
+ base*=.94+.06*cos(122.*border)*exp(-border*18.);
+ base=mix(base,vec3(1.,.89,.69),.92*(1.-smoothstep(.007,.012,border)));
+ base+=.09*g((border-.024)/.003)*step(0.,sin(265.*(y+x)));
  if(cut>.5)base*=.81+.19*smoothstep(-.05,.05,sin(36.*y+4.*x));
  spec*=1.65;
  }
- vec3 lit=base*(vec3(.44,.33,.39)+vec3(.70,.72,.67)*smoothstep(-.67,1.,diffuse))*ao;
- lit+=spec*.165+rim*vec3(.55,.27,.19)+pow(max(0.,dot(n,normalize(vec3(-1.,.3,-.32)))),3.)*vec3(1.,.48,.18);
+ vec3 lit=base*(vec3(.45,.34,.41)+vec3(.70,.72,.67)*smoothstep(-.67,1.,diffuse))*ao;
+ lit+=spec*.117+rim*vec3(.55,.27,.19)+pow(max(0.,dot(n,normalize(vec3(-1.,.3,-.32)))),3.)*vec3(1.,.48,.18);
+ if(arm==0.&&uv.z>0.&&y<1.30){
+ float chain=abs(y-.684-.64*pow(x,1.48));
+ float clasp=abs(length(vec2(x,y+.222))-.051);
+ float charm=length(vec2(x,y-.646));
+ float metal=min(chain,min(clasp,charm-.034));
+ lit*=1.-.32*g(metal/.014);
+ vec3 gold=mix(vec3(.62,.29,.065),vec3(1.,.92,.62),.5+.5*cos(x*58.+y*35.));
+ gold+=.49*g((y-.66)/.008)*g((x-.011)/.012);
+ float width=metal==chain?.0036:.009;
+ lit=mix(lit,gold,1.-smoothstep(width-.002,width+.002,metal));
+ }
  color=vec4(lit+grain*.023,1);
 }`
 const prog=gl.createProgram()
@@ -130,7 +164,7 @@ if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog
 gl.useProgram(prog)
 const vertices=[-1,-1,-2,3,-1,-2,-1,3,-2],indices=[0,1,2]
 for(const side of [0,-1,1]){
- const cols=side?52:256,rows=side?90:235
+ const cols=side?44:170,rows=side?70:166
  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
   const a=vertices.length/3,b=a+cols+1
   vertices.push((i/cols-.5)*Math.PI*2,-3+j/rows*(side?4.09:6),side)
@@ -146,30 +180,74 @@ const u=Object.fromEntries('motion angle scale aspect time cut dye'.split(' ').m
 let angle=0,scale,fit=0,soft=true,last=0,count=0,lastShake=0,enabled=false
 const m=[0,0,0,0],v=[...m],touch=new Map()
 const clamp=(x,a)=>Math.max(-a,Math.min(a,x))
+function smooth(a){a=Math.max(0,Math.min(1,a));return a*a*(3-2*a)}
 function resize(){
  const d=Math.min(devicePixelRatio,2)
  canvas.width=innerWidth*d;canvas.height=innerHeight*d
- scale=Math.min(.84,Math.max(.70,innerWidth/innerHeight*1.02))
+ scale=Math.min(.94,Math.max(.54,innerWidth/innerHeight*1.15))
  gl.viewport(0,0,canvas.width,canvas.height)
  gl.uniform1f(u.scale,scale);gl.uniform1f(u.aspect,innerWidth/innerHeight)
 }
-onresize=resize;resize()
+onresize=()=>{resize();if(until)newTarget()};resize()
+const target=$('#target'),challenge=$('#challenge'),tip=$('#tip'),hint=tip.textContent
+let until=0,hits=0,record=0,tx=0,ty=0,prev=-1
+try{record=Number(localStorage.getItem('tidal-best'))||0}catch{}
+function newTarget(){
+ const next=(prev+1+Math.floor(Math.random()*3))%4
+ prev=next
+ tx=innerWidth/2+(next%2?1:-1)*.19*scale*innerHeight
+ ty=(.5-(.16+(next<2?.116:-.116)+offset())*scale*.5)*innerHeight
+ target.style.left=tx+'px';target.style.top=ty+'px'
+ target.classList.remove('hit');void target.offsetWidth;target.classList.add('hit')
+}
+function displayScore(){ $('#score').textContent=String(until?hits:count).padStart(3,'0') }
+function stopGame(done){
+ until=0;target.hidden=true;challenge.textContent='Play 20s';$('#metric').textContent='Ripples'
+ if(done){
+ record=Math.max(record,hits)
+ try{localStorage.setItem('tidal-best',record)}catch{}
+ tip.textContent='Time!  '+hits+' hits  ·  Best '+record
+ }else tip.textContent=hint
+ displayScore()
+}
+challenge.onclick=()=>{
+ if(until)return stopGame(false)
+ touch.clear();angle=hits=0;until=performance.now()+20000
+ target.hidden=false;newTarget();tip.textContent='Tap the moving ring';$('#metric').textContent='Hits';displayScore()
+}
+function offset(){return .39-.34*smooth((scale-.65)/.23)}
 function ripple(){
- $('#score').textContent=String(++count).padStart(3,'0')
+ count++;displayScore()
 }
 canvas.onpointerdown=e=>{
- const x=(2*e.clientX-innerWidth)/innerHeight/scale,y=(1-2*e.clientY/innerHeight)/scale-.025
- const id=Math.abs(y-.16)<.61&&Math.abs(x-.83*Math.sin(angle))<.94?(x<.83*Math.sin(angle)?0:2):-1
+ const x=(2*e.clientX-innerWidth)/innerHeight/scale,y=(1-2*e.clientY/innerHeight)/scale-offset()
+ if(until){
+ if(performance.now()>=until)return stopGame(true)
+ if(Math.hypot(e.clientX-tx,e.clientY-ty)<=38){
+ hits++;v[tx<innerWidth/2?1:3]=3.3;ripple();newTarget()
+ }
+ return
+ }
+ const id=Math.abs(y-.16)<.61&&Math.abs(x-.21*Math.sin(angle))<.94?(x<.21*Math.sin(angle)?0:2):-1
  canvas.setPointerCapture(e.pointerId)
- touch.set(e.pointerId,{id,x:e.clientX,y:e.clientY,start:angle,dx:0,dy:0})
+ touch.set(e.pointerId,{id,x:e.clientX,y:e.clientY,start:angle,dx:0,dy:0,t:e.timeStamp,sx:0,sy:0})
  if(id>=0){v[id+1]=2.9;ripple()}
 }
 canvas.onpointermove=e=>{
  const p=touch.get(e.pointerId);if(!p)return
  if(p.id<0)angle=clamp(p.start+(e.clientX-p.x)*3/innerWidth,1.04)
- else{p.dx=clamp((e.clientX-p.x)*2/innerHeight/scale,.195);p.dy=clamp((p.y-e.clientY)*2/innerHeight/scale,.24)}
+ else{
+ const dt=Math.max(.008,(e.timeStamp-p.t)/1000),oldX=p.dx,oldY=p.dy
+ p.dx=clamp((e.clientX-p.x)*2/innerHeight/scale,.195);p.dy=clamp((p.y-e.clientY)*2/innerHeight/scale,.24)
+ p.sx=clamp((p.dx-oldX)/dt,2.6);p.sy=clamp((p.dy-oldY)/dt,3.1);p.t=e.timeStamp
+ }
 }
-canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>touch.delete(e.pointerId)
+canvas.onpointerup=e=>{
+ const p=touch.get(e.pointerId)
+ if(p&&p.id>=0&&e.timeStamp-p.t<90){v[p.id]+=p.sx*.72;v[p.id+1]+=p.sy*.72}
+ touch.delete(e.pointerId)
+}
+canvas.onlostpointercapture=canvas.onpointercancel=e=>touch.delete(e.pointerId)
 function impulse(){v[1]=3.4;v[3]=3.1;v[0]=-1;v[2]=1;ripple()}
 function sense(e){
  const a=e.acceleration||e.accelerationIncludingGravity
@@ -187,7 +265,10 @@ $('#shake').onclick=async function(){
 }
 $('#cut').onclick=function(){fit=1-fit;this.textContent=fit?'Cut · Sport':'Cut · Classic'}
 $('#spring').onclick=function(){soft=!soft;this.textContent=soft?'Soft':'Firm'}
-$('#reset').onclick=()=>{angle=count=0;touch.clear();m.fill(0);v.fill(0);$('#score').textContent='000'}
+if(!navigator.maxTouchPoints||!window.DeviceMotionEvent||!window.isSecureContext){
+ $('#shake').textContent='Bounce';$('#shake').onclick=impulse
+}
+$('#reset').onclick=()=>{stopGame(false);angle=count=0;touch.clear();m.fill(0);v.fill(0);$('#score').textContent='000'}
 for(const [name,hex] of Object.entries({Cherry:'ee1745',Lagoon:'12beb4',Midnight:'29253e',Pearl:'fff1dc'})){
  const btn=document.createElement('button');btn.style.setProperty('--c','#'+hex);btn.setAttribute('aria-label',name)
  $('section').append(btn)
@@ -198,6 +279,10 @@ for(const [name,hex] of Object.entries({Cherry:'ee1745',Lagoon:'12beb4',Midnight
  if(name==='Cherry')btn.click()
 }
 function frame(t){
+ if(until){
+ if(t>=until)stopGame(true)
+ else{const label='Stop · '+Math.ceil((until-t)/1000)+'s';if(challenge.textContent!==label)challenge.textContent=label}
+ }
  let dt=Math.min(.04,(t-last)/1000);last=t
  while(dt>0){
  const h=Math.min(.006,dt);dt-=h
